@@ -38,6 +38,31 @@
     "macOS": {
       "signingIdentity": "-",
       "minimumSystemVersion": "12.3"
-    }
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "png",
+          "jpg",
+          "jpeg",
+          "gif",
+          "webp",
+          "heic",
+          "bmp",
+          "tiff"
+        ],
+        "name": "Picture",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "json"
+        ],
+        "name": "PictureBoard project",
+        "role": "Editor",
+        "rank": "Alternate"
+      }
+    ]
   }
 }

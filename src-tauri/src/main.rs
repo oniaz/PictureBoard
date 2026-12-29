@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as P, Submenu};
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 // Writes the picture to a temporary file so it can be dragged out of the window.
@@ -75,8 +75,30 @@ fn set_menu(app: tauri::AppHandle, labels: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+// Files handed to the app by macOS, waiting for the page to read them.
+struct Opened(std::sync::Mutex<Vec<std::path::PathBuf>>);
+
+#[tauri::command]
+fn opened_names(state: tauri::State<Opened>) -> Vec<String> {
+    let files = state.0.lock().unwrap();
+    files.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect()
+}
+
+#[tauri::command]
+fn read_opened(state: tauri::State<Opened>) -> Result<tauri::ipc::Response, String> {
+    let path = {
+        let mut files = state.0.lock().unwrap();
+        if files.is_empty() {
+            return Err("No file waiting".into());
+        }
+        files.remove(0)
+    };
+    std::fs::read(path).map(tauri::ipc::Response::new).map_err(|e| e.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
+        .manage(Opened(Default::default()))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_drag::init())
@@ -87,7 +109,17 @@ fn main() {
         .on_menu_event(|app, event| {
             let _ = app.emit("menu", event.id().0.as_str());
         })
-        .invoke_handler(tauri::generate_handler![save_file, prepare_drag, set_menu])
-        .run(tauri::generate_context!())
-        .expect("could not start PictureBoard");
+        .invoke_handler(tauri::generate_handler![save_file, prepare_drag, set_menu, opened_names, read_opened])
+        .build(tauri::generate_context!())
+        .expect("could not start PictureBoard")
+        .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = event {
+                let state = app.state::<Opened>();
+                state.0.lock().unwrap().extend(urls.iter().filter_map(|u| u.to_file_path().ok()));
+                let _ = app.emit("opened", ());
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 }
